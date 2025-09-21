@@ -1,24 +1,175 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>My Photo</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Photo Gallery</title>
   <style>
+    :root { --bg:#0b0b0b; --fg:#f3f3f3; --muted:#999; }
+    * { box-sizing: border-box }
+    html, body { height: 100%; margin: 0; }
     body {
-      margin: 0;
-      display: flex;
-      height: 100vh;
-      justify-content: center;
-      align-items: center;
-      background: #000;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif;
+      background: var(--bg); color: var(--fg);
+      display: grid; grid-template-rows: auto 1fr auto; gap: 12px;
     }
-    img {
-      max-width: 100%;
-      max-height: 100%;
-    }
+    header, footer { padding: 10px 14px; display:flex; align-items:center; justify-content:space-between; }
+    header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+    header .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    .viewer { position: relative; min-height: 0; display: grid; place-items: center; padding: 10px; }
+    .stage { width: 100%; height: 100%; display: grid; place-items: center; }
+    .stage img { max-width: 100%; max-height: 80vh; width: auto; height: auto; object-fit: contain; border-radius: 8px; }
+    .navBtn { position: absolute; top: 50%; transform: translateY(-50%); border: none; background: rgba(0,0,0,.45); color: white; width: 44px; height: 44px; border-radius: 999px; cursor: pointer; font-size: 20px; line-height: 1; }
+    .navBtn:hover { background: rgba(0,0,0,.6); }
+    .navPrev { left: 10px; } .navNext { right: 10px; }
+
+    .thumbs { display: grid; grid-auto-flow: column; gap: 8px; overflow: auto; padding: 8px 10px 14px; align-items: center; }
+    .thumbs img { height: 64px; width: auto; border-radius: 6px; opacity: .65; cursor: pointer; transition: opacity .15s, outline-color .15s; }
+    .thumbs img.active { opacity: 1; outline: 2px solid white; outline-offset: 2px; }
+
+    .dots { display:flex; gap:6px; align-items:center; justify-content:center; padding: 0 0 10px; }
+    .dot { width:6px; height:6px; border-radius:99px; background:#444; }
+    .dot.active { background:#ddd; }
+
+    @media (max-width: 640px) { .thumbs { display:none } .stage img { max-height: 68vh; } }
   </style>
 </head>
 <body>
-  <img src="photo.jpg" alt="Photo">
+  <header>
+    <h1>Photo Gallery</h1>
+    <div class="count" id="count">—</div>
+  </header>
+
+  <main class="viewer">
+    <button class="navBtn navPrev" id="prev" aria-label="Previous image">◀</button>
+    <div class="stage">
+      <img id="hero" alt="" loading="eager" />
+    </div>
+    <button class="navBtn navNext" id="next" aria-label="Next image">▶</button>
+  </main>
+
+  <div class="thumbs" id="thumbs" aria-label="Thumbnails"></div>
+  <div class="dots" id="dots" aria-label="Position dots" hidden></div>
+
+  <footer>
+    <small style="color:var(--muted)">Use ← → keys, tap/click to advance, or swipe on mobile</small>
+  </footer>
+
+  <script>
+    // ==== CONFIG (fallback if no manifest) ==================================
+    // If you're NOT using images.json, list your files here (e.g., "photos/a.jpg").
+    const IMAGES = [];
+    const TITLES = [];
+
+    // ==== DOM refs ==========================================================
+    const hero = document.getElementById('hero');
+    const prevBtn = document.getElementById('prev');
+    const nextBtn = document.getElementById('next');
+    const thumbs = document.getElementById('thumbs');
+    const dots = document.getElementById('dots');
+    const countEl = document.getElementById('count');
+
+    // Read index from URL hash (#3 = third photo)
+    const startIndex = (() => {
+      const n = parseInt(location.hash.replace('#',''), 10);
+      return Number.isFinite(n) && n >= 1 && n <= Math.max(1, IMAGES.length) ? n-1 : 0;
+    })();
+
+    let i = startIndex;
+
+    function setIndex(next) {
+      if (!IMAGES.length) return; // nothing to show yet
+      i = (next + IMAGES.length) % IMAGES.length;
+      const src = IMAGES[i];
+      const title = TITLES[i] || src.split('/').pop();
+      hero.src = src;
+      hero.alt = title;
+      document.title = title + ' – Photo Gallery';
+      countEl.textContent = `${i+1} / ${IMAGES.length}`;
+      location.hash = String(i+1);
+      highlightActive();
+      const preload = new Image();
+      preload.src = IMAGES[(i+1) % IMAGES.length];
+    }
+
+    function highlightActive() {
+      [...thumbs.children].forEach((el, idx) => el.classList.toggle('active', idx === i));
+      [...dots.children].forEach((el, idx) => el.classList.toggle('active', idx === i));
+    }
+
+    function buildUI() {
+      thumbs.innerHTML = '';
+      dots.innerHTML = '';
+      IMAGES.forEach((src, idx) => {
+        const t = document.createElement('img');
+        t.loading = 'lazy';
+        t.src = src; t.alt = TITLES[idx] || src.split('/').pop();
+        t.addEventListener('click', () => setIndex(idx));
+        thumbs.appendChild(t);
+      });
+      if (IMAGES.length > 1) {
+        dots.hidden = false;
+        IMAGES.forEach((_, idx) => {
+          const d = document.createElement('div');
+          d.className = 'dot';
+          d.addEventListener('click', () => setIndex(idx));
+          dots.appendChild(d);
+        });
+      }
+      highlightActive();
+    }
+
+    // Controls
+    nextBtn.addEventListener('click', () => setIndex(i+1));
+    prevBtn.addEventListener('click', () => setIndex(i-1));
+    hero.addEventListener('click', () => setIndex(i+1));
+
+    // Keyboard
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') setIndex(i+1);
+      else if (e.key === 'ArrowLeft') setIndex(i-1);
+    });
+
+    // Touch swipe
+    let touchStartX = null;
+    window.addEventListener('touchstart', (e) => { touchStartX = e.changedTouches[0].screenX; }, {passive:true});
+    window.addEventListener('touchend', (e) => {
+      if (touchStartX === null) return;
+      const dx = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(dx) > 40) dx < 0 ? setIndex(i+1) : setIndex(i-1);
+      touchStartX = null;
+    }, {passive:true});
+
+    // ==== Manifest loader ===================================================
+    async function tryLoadManifest() {
+      try {
+        const res = await fetch('images.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('no manifest');
+        const list = await res.json();
+        if (Array.isArray(list) && list.length) {
+          list.forEach(x => IMAGES.push(decodeURIComponent(x)));
+          buildUI();
+          setIndex(0);
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    // ==== Init ==============================================================
+    (async () => {
+      const loaded = await tryLoadManifest();
+      if (!loaded) {
+        if (IMAGES.length) {
+          buildUI();
+          setIndex(i);
+        } else {
+          countEl.textContent = 'Add images to /photos and push';
+          hero.alt = 'Waiting for images…';
+        }
+      }
+    })();
+  </script>
 </body>
 </html>
